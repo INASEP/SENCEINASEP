@@ -2979,9 +2979,7 @@ async function renderMyAttendance(mc) {
     <div id="myAttContainer"><div class="empty-state"><div class="icon">⏳</div><p>Cargando...</p></div></div>`;
 
   try {
-    const snap = await db.collection('senceAttendance')
-      .where('userId','==',currentUser.uid)
-      .orderBy('createdAt','desc').limit(100).get();
+    const snap = ordenarSnap(await db.collection('senceAttendance').where('userId','==',currentUser.uid).get(), 'createdAt', true, 100);
     const cont = document.getElementById('myAttContainer');
     const _est = await cargarEstadosCurso();
     const _vis = snap.docs.filter(d => { const ef = estadoCursoEf(_est.get(d.data().cursoId)); return !ef.cerrado || Date.now() <= ef.cerradoAt + ef.verDias * 86400000; });
@@ -4198,6 +4196,12 @@ async function cargarMisMatriculas() { return new Set((await cargarMisMatriculas
 async function cargarEstadosCurso() {
   try { const s = await db.collection('cursoEstado').get(); return new Map(s.docs.map(d => [d.id, d.data()])); }
   catch (e) { console.warn('cursoEstado', e.message); return new Map(); }
+}
+/* Ordena en el navegador los resultados de una consulta con un solo filtro (evita exigir índices compuestos en Firestore) */
+function ordenarSnap(snap, campo, desc, max) {
+  const docs = [...snap.docs].sort((a, b) => (desc ? -1 : 1) * (_msTs(a.data()[campo]) - _msTs(b.data()[campo])));
+  const cut = max ? (desc ? docs.slice(0, max) : docs.slice(-max)) : docs;
+  return { empty: !cut.length, docs: cut };
 }
 const _msTs = v => v && v.toMillis ? v.toMillis() : (v instanceof Date ? v.getTime() : 0);
 /* Misma regla que el Worker: cerrado por el admin, o 1 día después del último bloque programado */
@@ -5770,8 +5774,19 @@ async function renderTeacherRoom(mc, params={}) {
   cargarAlumnosEnVivoProfesor(classId);
 }
 
+/* Sesiones de docencia que quedaron «Activa» (se cerró el navegador sin pulsar Salir): se marcan «sin cierre» y NO suman horas. */
+async function cerrarSesionesDocenciaHuerfanas(exceptoId, soloAntiguasHoras) {
+  try {
+    const q = await db.collection('teacherSessions').where('teacherUid', '==', currentUser.uid).where('salidaAt', '==', null).get();
+    const limite = soloAntiguasHoras ? Date.now() - soloAntiguasHoras * 3600000 : Infinity;
+    const jobs = q.docs.filter(d => d.id !== exceptoId && (!soloAntiguasHoras || _msTs(d.data().entradaAt) < limite))
+      .map(d => d.ref.update({ sinCierre: true, duracionSeg: 0, salidaAt: null }));
+    await Promise.all(jobs); return jobs.length;
+  } catch (e) { console.warn('huérfanas', e.message); return 0; }
+}
 async function registrarEntradaProfesor(classId, cls, teacherName) {
   try {
+    await cerrarSesionesDocenciaHuerfanas(null, 0);
     const sesRef = await db.collection('teacherSessions').add({
       classId,
       classTitle: cls.title,
@@ -5913,6 +5928,7 @@ async function renderTeacherAttendance(mc) {
 
   // Mis sesiones de docencia
   try {
+    await cerrarSesionesDocenciaHuerfanas(_teacherSessionDocId, 12);   // limpia las que quedaron abiertas hace más de 12 horas
     const snap = await db.collection('teacherSessions')
       .where('teacherUid','==',currentUser.uid)
       .orderBy('createdAt','desc').limit(50).get();
@@ -5938,11 +5954,12 @@ async function renderTeacherAttendance(mc) {
             <tbody>
               ${snap.docs.map(d => {
                 const s = d.data();
-                const dur = s.duracionSeg ? `${Math.floor(s.duracionSeg/60)}m ${s.duracionSeg%60}s` : '(en curso)';
+                const sinCierre = s.sinCierre === true;
+                const dur = s.duracionSeg ? `${Math.floor(s.duracionSeg/60)}m ${s.duracionSeg%60}s` : (sinCierre ? '—' : '(en curso)');
                 return `<tr>
                   <td>${escHtml(s.classTitle||'—')}</td>
                   <td style="font-size:12px">${fmtDateTime(s.entradaAt)}</td>
-                  <td style="font-size:12px">${s.salidaAt ? fmtDateTime(s.salidaAt) : '<span class="badge badge-live">Activa</span>'}</td>
+                  <td style="font-size:12px">${s.salidaAt ? fmtDateTime(s.salidaAt) : (sinCierre ? '<span class="badge badge-gray" title="Se cerró el navegador sin pulsar Salir: no suma horas">Sin cierre</span>' : '<span class="badge badge-live">Activa</span>')}</td>
                   <td><strong>${dur}</strong></td>
                 </tr>`;
               }).join('')}
@@ -5959,8 +5976,8 @@ async function renderTeacherAttendance(mc) {
   try {
     // Obtener IDs de clases donde he sido profesor
     const sesSnap = await db.collection('teacherSessions')
-      .where('teacherUid','==',currentUser.uid).get();
-    const classIds = [...new Set(sesSnap.docs.map(d => d.data().classId))];
+      .where('teacherUid','==',currentUser.uid).orderBy('createdAt','desc').limit(100).get();
+    const classIds = [...new Set(sesSnap.docs.map(d => d.data().classId))];   // las más recientes primero
     const cont2 = document.getElementById('teacherAlumnosHist');
     if (!cont2) return;
 
@@ -5971,9 +5988,9 @@ async function renderTeacherAttendance(mc) {
 
     // Firestore permite max 10 en where-in
     const idsChunk = classIds.slice(0, 10);
-    const attSnap = await db.collection('senceAttendance')
-      .where('classId','in', idsChunk)
-      .orderBy('createdAt','desc').get();
+    const attSnapRaw = await db.collection('senceAttendance')
+      .where('classId','in', idsChunk).get();   // sin orderBy: no exige índice compuesto; se ordena aquí
+    const attSnap = { empty: attSnapRaw.empty, docs: [...attSnapRaw.docs].sort((a, b) => _msTs(b.data().createdAt) - _msTs(a.data().createdAt)) };
 
     if (attSnap.empty) {
       cont2.innerHTML = '<div class="empty-state"><div class="icon">📭</div><p>Sin registros de alumnos aún.</p></div>';
@@ -6471,7 +6488,7 @@ async function firmarDeclaracionParticipante() {
 async function cargarMisDeclaraciones() {
   const cont = document.getElementById('mdjHistorial');
   try {
-    const snap = await db.collection('declaracionesJuradas').where('userId','==',currentUser.uid).orderBy('createdAt','desc').get();
+    const snap = ordenarSnap(await db.collection('declaracionesJuradas').where('userId','==',currentUser.uid).get(), 'createdAt', true);
     if (snap.empty) { cont.innerHTML = ''; return; }
     cont.innerHTML = `<h3 style="font-size:14px;margin-bottom:10px">Mis declaraciones firmadas</h3><div class="table-wrap"><table><thead><tr><th>Curso</th><th>Fecha</th></tr></thead><tbody>
       ${snap.docs.map(d=>{const x=d.data(); return `<tr><td>${escHtml(x.curso)}</td><td>${fmtDateTime(x.createdAt)}</td></tr>`;}).join('')}
@@ -6521,8 +6538,8 @@ async function cargarForo() {
       <button class="btn btn-primary btn-sm" onclick="enviarMensajeForo('${escHtml(curso).replace(/'/g,"\\'")}')">Publicar</button>
     </div>`;
   _foroListener = db.collection('foroMensajes').where('curso','==',curso)
-    .orderBy('createdAt','asc').limitToLast(50)
-    .onSnapshot(snap => {
+    .onSnapshot(snapRaw => {
+      const snap = ordenarSnap(snapRaw, 'createdAt', false, 50);
       const box = document.getElementById('foroMensajes');
       if (!box) return;
       if (snap.empty) { box.innerHTML = '<div class="empty-state"><div class="icon">📭</div><p>Aún no hay mensajes en este curso. ¡Escribe el primero!</p></div>'; return; }
