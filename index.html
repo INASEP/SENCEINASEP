@@ -727,11 +727,11 @@ iframe.video-frame { width:100%; height:100%; min-height:500px; border:none; }
  <div class="auth-shell">
   <div class="auth-card">
     <div class="auth-mobile-brand">
-      <img src="https://inasep.github.io/SENCEINASEP/logo.png" alt="INASEP" onerror="this.style.display='none'">
+      <img src="logo.png" alt="INASEP" onerror="this.style.display='none'">
       <div class="amb-name">INASEP</div>
       <div class="amb-full">Instituto Nacional de Seguridad Privada</div>
       <div class="amb-plat">Plataforma de Clases SENCE · Online</div>
-      <div class="amb-sence"><span>Con registro de asistencia</span><img src="https://inasep.github.io/SENCEINASEP/logosence.png" alt="SENCE" onerror="this.parentNode.style.display='none'"></div>
+      <div class="amb-sence"><span>Con registro de asistencia</span><img src="logosence.png" alt="SENCE" onerror="this.parentNode.style.display='none'"></div>
     </div>
     <div id="alertAuth" class="alert"></div>
     <h2>Iniciar Sesión</h2>
@@ -798,7 +798,7 @@ iframe.video-frame { width:100%; height:100%; min-height:500px; border:none; }
   <div class="sidebar" id="sidebar">
     <div class="sidebar-top">
       <div style="display:flex;align-items:center;gap:10px;">
-        <img src="https://inasep.github.io/SENCEINASEP/logo.png" alt="INASEP" style="height:46px;object-fit:contain;flex-shrink:0;" onerror="this.style.display='none'">
+        <img src="logo.png" alt="INASEP" style="height:46px;object-fit:contain;flex-shrink:0;" onerror="this.style.display='none'">
         <div>
           <div class="brand">INASEP</div>
           <div class="sub">Plataforma de Clases SENCE</div>
@@ -815,7 +815,7 @@ iframe.video-frame { width:100%; height:100%; min-height:500px; border:none; }
     <nav class="sidebar-nav" id="sidebarNav"></nav>
 
     <div class="sidebar-footer">
-      <div class="sb-sence"><span>Registro de asistencia</span><div class="sence-pill"><img src="https://inasep.github.io/SENCEINASEP/logosence.png" alt="SENCE" onerror="this.parentNode.parentNode.style.display='none'"></div></div>
+      <div class="sb-sence"><span>Registro de asistencia</span><div class="sence-pill"><img src="logosence.png" alt="SENCE" onerror="this.parentNode.parentNode.style.display='none'"></div></div>
       <button onclick="logout()">🚪 Cerrar Sesión</button>
     </div>
   </div>
@@ -825,7 +825,7 @@ iframe.video-frame { width:100%; height:100%; min-height:500px; border:none; }
     <div class="topbar">
       <button class="mob-menu-btn" onclick="openSidebar()">☰</button>
       <span class="topbar-title" id="topbarTitle">Clases en Vivo</span>
-      <img class="topbar-sence" src="https://inasep.github.io/SENCEINASEP/logosence.png" alt="SENCE" onerror="this.style.display='none'">
+      <img class="topbar-sence" src="logosence.png" alt="SENCE" onerror="this.style.display='none'">
       <div class="topbar-user">
         <div class="avatar" id="topbarAvatar">?</div>
         <span id="topbarName"></span>
@@ -1282,9 +1282,6 @@ function fmtDateTime(ts) {
   const d = ts.toDate ? ts.toDate() : new Date(ts);
   return d.toLocaleDateString('es-CL',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 }
-function genSessionId() {
-  return 'INASEP-' + Date.now() + '-' + Math.random().toString(36).substr(2,9).toUpperCase();
-}
 
 /* ════════════════════════════════════════════════
    VISTA: DASHBOARD ADMIN
@@ -1617,10 +1614,11 @@ async function renderNewClass(mc, params={}) {
           <option value="teams"    ${data?.videoType==='teams'?'selected':''}>🟦 Microsoft Teams</option>
           <option value="jitsi"    ${data?.videoType==='jitsi'?'selected':''}>🟢 Jitsi Meet (servidor propio INASEP)</option>
           <option value="custom"   ${data?.videoType==='custom'?'selected':''}>🔗 URL personalizada</option>
+          <option value="presencial" ${(data?.videoType==='presencial' || data?.modalidadBloque==='presencial')?'selected':''}>🏫 Clase presencial (sin video; el alumno registra SENCE aquí)</option>
         </select>
         <small id="videoTypeHelp">Para YouTube Live usa la URL de transmisión o el embed.</small>
       </div>
-      <div class="form-group">
+      <div class="form-group" id="videoUrlGroup">
         <label id="videoUrlLabel">URL de la Videoconferencia *</label>
         <input type="url" id="fc_videoUrl" value="${escHtml(data?.videoUrl||'')}" placeholder="https://...">
         <small id="videoUrlHelp">Pega el enlace de la sala de videoconferencia.</small>
@@ -1666,6 +1664,9 @@ function updateVideoFields() {
   if (label) label.textContent = l;
   if (help)  help.textContent  = h;
   if (jitsi) jitsi.classList.toggle('hidden', type !== 'jitsi');
+  const ug = document.getElementById('videoUrlGroup'); if (ug) ug.style.display = type === 'presencial' ? 'none' : '';
+  const hp = document.getElementById('videoTypeHelp');
+  if (hp && type === 'presencial') hp.textContent = 'Clase presencial: el profesor inicia el bloque y los alumnos inician su sesión SENCE con ClaveÚnica desde su celular; la clase se hace en la sala. Las horas quedan registradas en SENCE.';
   checkCapacityWarning();
 }
 
@@ -1713,7 +1714,8 @@ async function saveClass(id) {
   const capacidadEstimada = parseInt(document.getElementById('fc_capacidad')?.value) || 0;
 
   // Jitsi propio: no se guarda ninguna URL de la sala (solo jitsiRoom; la entrada la autoriza el Worker).
-  if (videoType === 'jitsi') {
+  if (videoType === 'presencial') { videoUrl = ''; }
+  else if (videoType === 'jitsi') {
     videoUrl = '';
     const eSala = errorNombreSala(jitsiRoom);
     if (eSala) { const el = document.getElementById('fc_jitsiRoom'); if (el) { el.focus(); el.value = el.value.trim() && !/^[A-Za-z0-9._-]{3,100}$/.test(jitsiRoom) ? sugerirNombreSala(jitsiRoom) : el.value; } return toast('⚠️ ' + eSala + ' Ya lo corregí en el campo: revísalo y vuelve a guardar.', 'warning', 9000); }
@@ -1734,7 +1736,7 @@ async function saveClass(id) {
   const profUid = selProf?.value || '';
   const profSel = profUid ? selProf.selectedOptions[0].textContent.replace(/\s*\(.*\)\s*$/, '') : '';
   const data = {
-    title, courseName, cursoId: slugCurso(courseName), ...(selProf ? { profesorUid: profUid, profesorNombre: profSel, profesoresUids: profUid ? [profUid] : [] } : {}), description,
+    title, courseName, ...(id ? {} : { cursoId: slugCurso(courseName) }), ...(selProf ? { profesorUid: profUid, profesorNombre: profSel, profesoresUids: profUid ? [profUid] : [] } : {}), description,
     scheduledAt: firebase.firestore.Timestamp.fromDate(new Date(dateVal)),
     duration, codSence: linea === 1 ? '' : codSence, codigoCurso, codigoModulo, lineaCapacitacion: linea,
     status, videoType, videoUrl, jitsiRoom, capacidadEstimada,
@@ -1743,6 +1745,19 @@ async function saveClass(id) {
   };
 
   try {
+    let cursoIdFinal = slugCurso(courseName);
+    if (id) {
+      // Editar nunca cambia el curso al que pertenece la clase (si no, se pierden las matrículas)
+      const prev = await db.collection('liveClasses').doc(id).get();
+      cursoIdFinal = (prev.data() || {}).cursoId || cursoIdFinal;
+      if (!(prev.data() || {}).cursoId) data.cursoId = cursoIdFinal;
+      if ((prev.data() || {}).modalidadBloque === 'presencial' && videoType !== 'presencial') data.modalidadBloque = 'en_linea';   // dejó de ser presencial
+    }
+    if (videoType === 'presencial') data.modalidadBloque = 'presencial'; else if (!id) data.modalidadBloque = 'en_linea';
+    // Si el curso ya existe y está cerrado, el alumno no vería esta clase: avisar antes de guardar
+    const estC = await cargarEstadosCurso();
+    const efC = estadoCursoEf(estC.get(cursoIdFinal));
+    if (efC.cerrado && !confirm(`El curso «${courseName}» figura CERRADO${efC.auto ? ' (venció su fecha de término)' : ''}.\n\nLos alumnos NO verán esta clase hasta que reabras el curso (Cursos → ${courseName} → Reabrir).\n\n¿Guardar de todos modos?`)) return;
     if (id) {
       await db.collection('liveClasses').doc(id).update(data);
       toast('✅ Clase actualizada.','success');
@@ -1751,6 +1766,14 @@ async function saveClass(id) {
       await db.collection('liveClasses').add(data);
       toast('✅ Clase creada correctamente.','success');
     }
+    // El fin programado del curso se extiende si esta clase termina después (evita el bloqueo automático de un curso con clases nuevas)
+    try {
+      const eRef = db.collection('cursoEstado').doc(cursoIdFinal), eDoc = await eRef.get();
+      if (eDoc.exists && eDoc.data().estado !== 'cerrado') {
+        const finClase = new Date(dateVal).getTime() + (duration || 60) * 60000;
+        if (finClase > _msTs(eDoc.data().finProgramado)) await eRef.set({ finProgramado: firebase.firestore.Timestamp.fromMillis(finClase) }, { merge: true });
+      }
+    } catch (e) { console.warn('cursoEstado', e.message); }
     navigate('live-classes');
   } catch(e) {
     toast('❌ Error: ' + e.message,'error');
@@ -2896,7 +2919,7 @@ async function renderMyCourses(mc) {
     const snapAll = await db.collection('liveClasses').where('status','!=','finished').orderBy('status').get();
     const matDocs = await cargarMisMatriculasDocs(); const mats = new Set(matDocs.map(m => m.cursoId));
     const estados = await cargarEstadosCurso();
-    const snap = { docs: snapAll.docs.filter(d => puedeVerClase(d.data(), mats) && _cursoAbierto(estados, d.data().cursoId)) };
+    const snap = { docs: snapAll.docs.filter(d => puedeVerClase(d.data(), mats) && _cursoAbierto(estados, _cursoIdDe(d.data()))) };
     snap.empty = snap.docs.length === 0;
     const cont = document.getElementById('myCoursesContainer');
     // Cursos finalizados (cerrados por el admin o vencidos): sin entrada a clases; solo asistencia y declaración durante el plazo
@@ -4191,7 +4214,8 @@ function puedeVerClase(c, mats) {
   if (currentRole === 'admin') return true;
   // Profesor: solo bloques donde está asignado. Un bloque sin profesor asignado lo opera solo el administrador.
   if (currentRole === 'teacher') return (c.profesoresUids || []).includes(currentUser.uid) || c.profesorUid === currentUser.uid;
-  return !c.cursoId || (mats && mats.has(c.cursoId));
+  const cid = _cursoIdDe(c);
+  return !!cid && !!mats && mats.has(cid);   // un alumno solo ve clases de cursos en que está matriculado (sin excepciones)
 }
 /* Validación de campos SENCE a nivel curso (misma regla que saveClass y el Worker) */
 function validarCamposSence(linea, codSence, codigoCurso, codigoModulo) {
@@ -6138,10 +6162,10 @@ async function renderLibroClases(mc) {
   mc.innerHTML = `
     <div class="page-header">
       <div><h2>📖 Libro de Clases Electrónico</h2><div class="breadcrumb">Registro consolidado — presencial y e-learning</div></div>
-      <button class="btn btn-primary" onclick="showNuevaClasePresencial()">➕ Registrar Clase Presencial</button>
+      ${currentRole === 'admin' ? `<button class="btn btn-secondary" onclick="showNuevaClasePresencial()" title="Solo para clases dadas fuera de la plataforma">✍️ Registro manual (fuera de la plataforma)</button>` : ''}
     </div>
     <p style="font-size:12.5px;color:var(--text-mid);margin-bottom:16px">
-      Las clases online se registran automáticamente cuando el profesor firma al cierre de cada sesión (vista "Sala del Profesor"). Las presenciales se agregan manualmente aquí.
+      Las clases online se registran automáticamente cuando el profesor firma al cierre de cada sesión (vista "Sala del Profesor"). Las clases presenciales del curso también se hacen desde la plataforma (el profesor inicia el bloque y los alumnos marcan SENCE), por lo que quedan registradas solas. El registro manual es solo para actividades dadas fuera de la plataforma.
     </p>
     <div id="libroClasesList"><div class="empty-state"><div class="icon">⏳</div><p>Cargando...</p></div></div>`;
 
